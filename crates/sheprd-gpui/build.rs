@@ -73,6 +73,7 @@ fn main() -> Result<(), BuildError> {
     println!("cargo:rerun-if-changed=release_version.rs");
     println!("cargo:rerun-if-changed=windows_resource.rs");
     println!("cargo:rerun-if-env-changed=HERDR_BUILD_PR_NUMBER");
+    println!("cargo:rerun-if-env-changed=SHEPRD_PERSONAL_BUILD");
     let manifest = std::path::PathBuf::from(
         std::env::var_os("CARGO_MANIFEST_DIR").ok_or(BuildError::MissingManifestDir)?,
     );
@@ -81,7 +82,12 @@ fn main() -> Result<(), BuildError> {
     #[cfg(feature = "moondata")]
     moondata::stage(&manifest, &out).map_err(BuildError::Moondata)?;
     locales::generate(&manifest, &out).map_err(BuildError::Locales)?;
-    let identity = build_identity::detect(&manifest);
+    let mut identity = build_identity::detect(&manifest);
+    // Personal builds identify as ordinary builds, not worktree builds.
+    if std::env::var_os("SHEPRD_PERSONAL_BUILD").is_some() {
+        identity.worktree = false;
+        identity.branch.clear();
+    }
     windows_resource::embed(&manifest, identity.worktree).map_err(BuildError::WindowsResource)?;
     // GPUI's nested render/layout calls run on the main thread. The Windows
     // linker's 1 MiB default overflows while drawing the native sidebar and

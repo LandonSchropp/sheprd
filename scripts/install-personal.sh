@@ -15,7 +15,7 @@ if pgrep -f "^$app/Contents/MacOS/sheprd( |$)" >/dev/null; then
   exit 1
 fi
 
-env -u RUSTUP_TOOLCHAIN just bundle release
+env -u RUSTUP_TOOLCHAIN SHEPRD_PERSONAL_BUILD=1 just bundle release
 
 rm -rf "$app"
 ditto target/release/Sheprd.app "$app"
