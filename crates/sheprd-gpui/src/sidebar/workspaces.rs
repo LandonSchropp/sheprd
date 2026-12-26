@@ -328,6 +328,11 @@ pub(super) fn visible_workspace_rows(
     collapsed: &HashSet<String>,
     workspace_groups: &WorkspaceGroups,
 ) -> Vec<(usize, u8, Option<String>)> {
+    if workspace_groups.flat {
+        return (0..workspaces.len())
+            .map(|index| (index, 0, None))
+            .collect();
+    }
     let shared = SharedCheckouts::of(workspaces);
     let grouped = grouped_keys(workspaces, &shared);
     // The repository key a parent workspace folds, when it heads a group.
