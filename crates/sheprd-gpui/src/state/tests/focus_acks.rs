@@ -173,7 +173,7 @@ fn rejected_malformed_and_wrong_direction_acks_never_enable_input() {
 
 #[test]
 fn a_refused_focus_stays_pending_until_the_next_frame() {
-    let snapshot = snapshot();
+    let mut snapshot = snapshot();
     let mut state = LiveState::default();
     state.apply(ClientEvent::Snapshot(snapshot.clone()));
     state.focus_request = Some("navigate".into());
@@ -192,6 +192,11 @@ fn a_refused_focus_stays_pending_until_the_next_frame() {
             "projection_revision": snapshot.revision
         }}),
     });
+    assert!(state.activation_pending());
+    let next = Arc::make_mut(&mut snapshot);
+    next.revision += 1;
+    next.focused_pane_id = Some("replacement".into());
+    state.apply(ClientEvent::Snapshot(snapshot.clone()));
     assert!(state.activation_pending());
     state.apply(ClientEvent::Surface(surface(&snapshot)));
     assert!(state.surface_ready() && !state.activation_pending());
