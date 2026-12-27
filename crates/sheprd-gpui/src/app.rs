@@ -234,6 +234,8 @@ pub(crate) fn install_services(personal: bool, cx: &mut App) {
     let language = cx.global::<InitialAppearance>().config.language.clone();
     crate::i18n::install(&language, cx);
     app_icon::install();
+    let custom_icon = cx.global::<InitialAppearance>().config.app_icon.clone();
+    app_icon::follow(None, custom_icon, cx);
     #[cfg(target_os = "macos")]
     crate::accessibility::window_focus::install();
     let still_motion = cx.global::<InitialAppearance>().config.power.still_motion;

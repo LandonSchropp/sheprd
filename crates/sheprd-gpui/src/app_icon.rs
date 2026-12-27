@@ -1,6 +1,10 @@
 //! Embedded development icon; app bundles use their native Info.plist icon.
 //! The same artwork identifies the build in the About box on every platform.
 // i18n: migrated
+#[cfg(target_os = "macos")]
+use objc2_app_kit::NSImage;
+use std::path::{Path, PathBuf};
+
 pub(super) const PNG: &[u8] = if env!("HERDR_BUILD_WORKTREE").as_bytes()[0] == b'1' {
     include_bytes!("../../../assets/icons/sheprd-worktree-1024.png")
 } else {
@@ -32,13 +36,8 @@ const ICNS: &[u8] = if env!("HERDR_BUILD_WORKTREE").as_bytes()[0] == b'1' {
 
 #[cfg(target_os = "macos")]
 pub fn install() {
-    use objc2::{AnyThread, MainThreadMarker};
-    use objc2_app_kit::{NSApplication, NSImage};
-    use objc2_foundation::{NSBundle, NSData, NSProcessInfo, NSString};
+    use objc2_foundation::{NSBundle, NSProcessInfo, NSString};
 
-    let Some(main_thread) = MainThreadMarker::new() else {
-        return;
-    };
     let name = if crate::demo::active() {
         "Sheprd Demo" // i18n: data
     } else {
@@ -54,21 +53,60 @@ pub fn install() {
     {
         return;
     }
-    let icns = HOST.get().map_or(ICNS, |(_, icns)| icns);
-    let Some(image) = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(icns)) else {
-        tracing::error!("Unable to decode the embedded Sheprd icon");
+    show(HOST.get().map_or(ICNS, |(_, icns)| icns));
+}
+
+/// Shows the image file at `new` as the app's icon while it runs, or Sheprd's
+/// own once unset, when `old` was another. The demo keeps its own, so it never
+/// looks like the person's app.
+#[cfg(target_os = "macos")]
+pub(crate) fn follow(old: Option<&Path>, new: Option<PathBuf>, cx: &mut gpui::App) {
+    if crate::demo::active() || old == new.as_deref() {
+        return;
+    }
+    let Some(path) = new else {
+        set(None);
+        return install();
+    };
+    let read = cx
+        .background_executor()
+        .spawn(async move { std::fs::read(path) });
+    cx.spawn(async move |_| match read.await {
+        Ok(bytes) => show(&bytes),
+        Err(error) => tracing::warn!(%error, "Cannot read app_icon"),
+    })
+    .detach();
+}
+
+#[cfg(target_os = "macos")]
+fn show(bytes: &[u8]) {
+    use objc2::AnyThread;
+    let data = objc2_foundation::NSData::with_bytes(bytes);
+    match NSImage::initWithData(NSImage::alloc(), &data) {
+        Some(image) => set(Some(&image)),
+        None => tracing::error!("Unable to decode the app icon"),
+    }
+}
+
+/// Sets the Dock's image, or goes back to the bundle's own.
+#[cfg(target_os = "macos")]
+fn set(image: Option<&NSImage>) {
+    let Some(main_thread) = objc2::MainThreadMarker::new() else {
         return;
     };
-    // SAFETY: GPUI has initialized AppKit, the main-thread marker gates access,
-    // and the setter receives a live, non-null NSImage (never None).
+    // SAFETY: GPUI has initialized AppKit and the main-thread marker gates
+    // access. AppKit declares the property null_resettable, so None is valid.
     #[allow(unsafe_code)]
     unsafe {
-        NSApplication::sharedApplication(main_thread).setApplicationIconImage(Some(&image));
+        objc2_app_kit::NSApplication::sharedApplication(main_thread).setApplicationIconImage(image);
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn install() {}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn follow(_: Option<&Path>, _: Option<PathBuf>, _: &mut gpui::App) {}
 
 #[cfg(all(target_os = "macos", feature = "integration-test"))]
 pub fn verify_native() -> anyhow::Result<()> {
