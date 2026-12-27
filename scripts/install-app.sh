@@ -9,19 +9,21 @@ cd "$(git rev-parse --show-toplevel)"
 app="/Applications/Sheprd.app"
 icon="$PWD/assets/icons/sheprd-demo-1024.png"
 
-if pgrep -f "^$app/Contents/MacOS/sheprd( |$)" >/dev/null; then
-  echo "Error: Quit Sheprd before installing." >&2
-  exit 1
-fi
-
 env -u RUSTUP_TOOLCHAIN SHEPRD_PERSONAL_BUILD=1 just bundle release
+
+# macOS ties permissions such as Screen Recording to the signature, and an ad-hoc one changes with
+# every build. This self-signed certificate is in the login keychain, which has refused to sign
+# while Sheprd was closed, so sign before waiting for it to quit.
+codesign --force --sign "Sheprd Local Build" --preserve-metadata=identifier,entitlements \
+  target/release/Sheprd.app
+
+echo "Waiting for Sheprd to quit." >&2
+while pgrep -f "^$app/Contents/MacOS/sheprd( |$)" >/dev/null; do
+  sleep 1
+done
 
 rm -rf "$app"
 ditto target/release/Sheprd.app "$app"
-
-# macOS ties permissions such as Screen Recording to the signature, and an ad-hoc one changes with
-# every build. This self-signed certificate is in the login keychain.
-codesign --force --sign "Sheprd Local Build" --preserve-metadata=identifier,entitlements "$app"
 
 osascript -l JavaScript - "$icon" "$app" >/dev/null <<'JAVASCRIPT'
 function run([icon, app]) {
