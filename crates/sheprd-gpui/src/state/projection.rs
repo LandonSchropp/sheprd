@@ -142,6 +142,18 @@ impl LiveState {
         }
     }
 
+    /// A refused focus change never shows its target. Wait for the pane that
+    /// kept the focus instead, so input meant for the target is still dropped.
+    pub(super) fn refuse_focus(&mut self, request: &str) {
+        if self.focus_request.take_if(|id| id == request).is_some()
+            && let Some(activation) = &mut self.activation
+        {
+            activation.focus = (self.snapshot.as_ref())
+                .and_then(|snapshot| snapshot.focused_pane_id.clone())
+                .map(crate::NavigationTarget::Pane);
+        }
+    }
+
     fn commit_snapshot(&mut self, snapshot: Arc<ClientShellSnapshot>) {
         let boot_changed = self
             .snapshot
