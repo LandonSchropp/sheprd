@@ -19,6 +19,10 @@ env -u RUSTUP_TOOLCHAIN SHEPRD_PERSONAL_BUILD=1 just bundle release
 rm -rf "$app"
 ditto target/release/Sheprd.app "$app"
 
+# macOS ties permissions such as Screen Recording to the signature, and an ad-hoc one changes with
+# every build. This self-signed certificate is in the login keychain.
+codesign --force --sign "Sheprd Local Build" --preserve-metadata=identifier,entitlements "$app"
+
 osascript -l JavaScript - "$icon" "$app" >/dev/null <<'JAVASCRIPT'
 function run([icon, app]) {
   ObjC.import("AppKit");
