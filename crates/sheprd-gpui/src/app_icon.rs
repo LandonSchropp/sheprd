@@ -3,6 +3,7 @@
 // i18n: migrated
 #[cfg(target_os = "macos")]
 use objc2_app_kit::NSImage;
+#[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 
 pub(super) const PNG: &[u8] = if env!("HERDR_BUILD_WORKTREE").as_bytes()[0] == b'1' {
@@ -56,36 +57,68 @@ pub fn install() {
     show(HOST.get().map_or(ICNS, |(_, icns)| icns));
 }
 
-/// Shows the image file at `new` as the app's icon while it runs, or Sheprd's
-/// own once unset, when `old` was another. The demo keeps its own, so it never
-/// looks like the person's app.
+/// The `app_icon` last asked for, and its load, which replacing it cancels.
 #[cfg(target_os = "macos")]
-pub(crate) fn follow(old: Option<&Path>, new: Option<PathBuf>, cx: &mut gpui::App) {
-    if crate::demo::active() || old == new.as_deref() {
-        return;
-    }
-    let Some(path) = new else {
-        set(None);
-        return install();
-    };
-    let read = cx
-        .background_executor()
-        .spawn(async move { std::fs::read(path) });
-    cx.spawn(async move |_| match read.await {
-        Ok(bytes) => show(&bytes),
-        Err(error) => tracing::warn!(%error, "Cannot read app_icon"),
-    })
-    .detach();
+#[derive(Default)]
+struct Custom {
+    path: Option<PathBuf>,
+    _load: Option<gpui::Task<()>>,
 }
 
 #[cfg(target_os = "macos")]
-fn show(bytes: &[u8]) {
+impl gpui::Global for Custom {}
+
+/// Shows the image file at `path` as the app's icon while it runs, or Sheprd's
+/// own when unset or unusable. A reload tries an unusable one again. The demo
+/// keeps its own, so it never looks like the person's app.
+#[cfg(target_os = "macos")]
+pub(crate) fn follow(path: Option<&Path>, cx: &mut gpui::App) {
+    if crate::demo::active() || cx.default_global::<Custom>().path.as_deref() == path {
+        return;
+    }
+    let path = path.map(Path::to_owned);
+    let load = path.clone().map(|path| {
+        let read = cx
+            .background_executor()
+            .spawn(async move { std::fs::read(path) });
+        cx.spawn(async move |cx| {
+            let shown = match read.await {
+                Ok(bytes) => show(&bytes),
+                Err(error) => {
+                    tracing::warn!(%error, "Cannot read app_icon");
+                    false
+                }
+            };
+            if !shown {
+                reset();
+                cx.update(|cx| cx.global_mut::<Custom>().path = None);
+            }
+        })
+    });
+    if load.is_none() {
+        reset();
+    }
+    cx.set_global(Custom { path, _load: load });
+}
+
+/// Goes back to Sheprd's own icon.
+#[cfg(target_os = "macos")]
+fn reset() {
+    set(None);
+    install();
+}
+
+/// Whether `bytes` were an image to show.
+#[cfg(target_os = "macos")]
+fn show(bytes: &[u8]) -> bool {
     use objc2::AnyThread;
     let data = objc2_foundation::NSData::with_bytes(bytes);
-    match NSImage::initWithData(NSImage::alloc(), &data) {
-        Some(image) => set(Some(&image)),
+    let image = NSImage::initWithData(NSImage::alloc(), &data);
+    match &image {
+        Some(image) => set(Some(image)),
         None => tracing::error!("Unable to decode the app icon"),
     }
+    image.is_some()
 }
 
 /// Sets the Dock's image, or goes back to the bundle's own.
@@ -106,7 +139,7 @@ fn set(image: Option<&NSImage>) {
 pub fn install() {}
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn follow(_: Option<&Path>, _: Option<PathBuf>, _: &mut gpui::App) {}
+pub(crate) fn follow(_: Option<&std::path::Path>, _: &mut gpui::App) {}
 
 #[cfg(all(target_os = "macos", feature = "integration-test"))]
 pub fn verify_native() -> anyhow::Result<()> {
@@ -128,6 +161,9 @@ pub fn verify_native() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::PNG;
+
+    #[cfg(target_os = "macos")]
+    mod custom;
 
     #[cfg(target_os = "macos")]
     #[test]
