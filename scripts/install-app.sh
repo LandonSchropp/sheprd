@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Builds this checkout and installs it as /Applications/Sheprd.app, with the purple icon.
+# Builds this checkout, installs it as /Applications/Sheprd.app with the purple icon, and opens it.
 
 set -euo pipefail
 
@@ -35,4 +35,5 @@ function run([icon, app]) {
 }
 JAVASCRIPT
 
+open "$app"
 echo "$app"
